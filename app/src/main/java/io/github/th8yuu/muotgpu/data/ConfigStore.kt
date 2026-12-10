@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.th8yuu.muotgpu.gpu.AngleChoice
 import io.github.th8yuu.muotgpu.gpu.AppTweak
 import io.github.th8yuu.muotgpu.gpu.GameMode
+import io.github.th8yuu.muotgpu.gpu.LOD_MAX
 import org.json.JSONObject
 
 /** Lưu cấu hình từng app trong SharedPreferences (mỗi package một chuỗi JSON). */
@@ -38,6 +39,7 @@ class ConfigStore(context: Context) {
         val sc = t.scale
         if (sc != null) o.put("scale", sc)
         o.put("fps", t.fps)
+        o.put("lod", t.lod)
         return o.toString()
     }
 
@@ -48,6 +50,7 @@ class ConfigStore(context: Context) {
             gameMode = GameMode.entries.firstOrNull { it.name == o.optString("mode") } ?: GameMode.UNCHANGED,
             scale = if (o.has("scale")) o.getDouble("scale") else null,
             fps = o.optInt("fps", 0),
+            lod = o.optInt("lod", 0).coerceIn(0, LOD_MAX),
         )
     }.getOrNull()
 }

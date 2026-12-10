@@ -7,7 +7,17 @@ class Applier(private val backend: Backend) {
 
     data class Report(val ok: Boolean, val notes: List<String>, val errors: List<String>)
 
-    suspend fun apply(pkg: String, t: AppTweak, angleSupported: Boolean): Report {
+    /**
+     * [prevLod] là mức LOD đã lưu trước đó cho app này, [othersUseLod] là có app khác đang dùng LOD hay không.
+     * Hai giá trị này quyết định có được gỡ cờ LOD khỏi thuộc tính dùng chung hay không.
+     */
+    suspend fun apply(
+        pkg: String,
+        t: AppTweak,
+        angleSupported: Boolean,
+        prevLod: Int = 0,
+        othersUseLod: Boolean = false,
+    ): Report {
         if (!Cmds.validPackage(pkg)) return Report(false, emptyList(), listOf("Tên gói không hợp lệ: $pkg"))
         val notes = mutableListOf<String>()
         val errors = mutableListOf<String>()
@@ -18,6 +28,9 @@ class Applier(private val backend: Backend) {
         } else {
             applyAngle(pkg, t.angle, notes, errors)
         }
+
+        // 1b) LOD texture (cờ ANGLE trong thuộc tính hệ thống).
+        applyLod(t.lod, prevLod, othersUseLod, angleSupported, notes, errors)
 
         // 2) Game Mode.
         for (c in Cmds.gameCommands(pkg, t)) {
@@ -31,12 +44,13 @@ class Applier(private val backend: Backend) {
         return Report(errors.isEmpty(), notes, errors)
     }
 
-    /** Gỡ mục ANGLE và đặt lại Game Mode của app về cấu hình thiết bị. */
-    suspend fun reset(pkg: String): Report {
+    /** Gỡ mục ANGLE, gỡ LOD nếu không còn app nào cần, và đặt lại Game Mode của app về cấu hình thiết bị. */
+    suspend fun reset(pkg: String, prevLod: Int = 0, othersUseLod: Boolean = false): Report {
         if (!Cmds.validPackage(pkg)) return Report(false, emptyList(), listOf("Tên gói không hợp lệ: $pkg"))
         val notes = mutableListOf<String>()
         val errors = mutableListOf<String>()
         applyAngle(pkg, AngleChoice.DEFAULT, notes, errors)
+        applyLod(0, prevLod, othersUseLod, true, notes, errors)
         val c = Cmds.resetGame(pkg)
         val r = backend.exec(c)
         if (r.good) notes += "OK: $c" else errors += "Lệnh lỗi: $c → ${r.text().ifEmpty { "mã ${r.code}" }}"
@@ -45,6 +59,53 @@ class Applier(private val backend: Backend) {
 
     suspend fun forceStop(pkg: String) {
         if (Cmds.validPackage(pkg)) backend.exec(Cmds.forceStop(pkg))
+    }
+
+    /**
+     * Thuộc tính `debug.angle.feature_overrides_enabled` dùng chung cho mọi app chạy ANGLE, nên:
+     * - [lod] > 0: đặt mức này (app đặt sau cùng quyết định mức đang có hiệu lực).
+     * - [lod] = 0: chỉ gỡ khi app này từng dùng LOD ([prevLod] > 0) và không app nào khác còn dùng,
+     *   để không phá cờ do công cụ khác (ví dụ GameSpace) đặt.
+     */
+    private suspend fun applyLod(
+        lod: Int,
+        prevLod: Int,
+        othersUseLod: Boolean,
+        angleSupported: Boolean,
+        notes: MutableList<String>,
+        errors: MutableList<String>,
+    ) {
+        val target = when {
+            lod > 0 -> if (angleSupported) lod else return // lỗi thiếu ANGLE đã báo ở bước ANGLE
+            prevLod > 0 && !othersUseLod -> 0
+            else -> return
+        }
+        val cur = backend.exec(Cmds.GET_ANGLE_PROP)
+        if (!cur.ok) {
+            errors += "LOD: không đọc được thuộc tính ${AngleFeatures.PROP}."
+            return
+        }
+        val merged = AngleFeatures.merge(cur.out, target)
+        if (merged == null) {
+            errors += "LOD: giá trị hiện có của ${AngleFeatures.PROP} chứa ký tự lạ hoặc sẽ quá dài, không sửa để tránh làm hỏng."
+            return
+        }
+        if (merged.toSet() == AngleFeatures.parse(cur.out).toSet()) {
+            notes += "LOD: không thay đổi."
+            return
+        }
+        val set = Cmds.setAngleProp(merged)
+        val r = backend.exec(set)
+        if (!r.good) {
+            errors += "Lệnh lỗi: $set → ${r.text().ifEmpty { "mã ${r.code}" }}"
+            return
+        }
+        val check = backend.exec(Cmds.GET_ANGLE_PROP)
+        if (AngleFeatures.join(AngleFeatures.parse(check.out)) != AngleFeatures.join(merged)) {
+            errors += "LOD: đã ghi nhưng đọc lại không khớp, ROM có thể chặn thuộc tính debug.*."
+            return
+        }
+        notes += if (target > 0) "LOD: đặt mức $target." else "LOD: đã gỡ."
     }
 
     private suspend fun applyAngle(

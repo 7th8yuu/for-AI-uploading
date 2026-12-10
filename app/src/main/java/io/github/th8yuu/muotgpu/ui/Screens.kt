@@ -69,6 +69,7 @@ import io.github.th8yuu.muotgpu.gpu.AngleStatus
 import io.github.th8yuu.muotgpu.gpu.AppTweak
 import io.github.th8yuu.muotgpu.gpu.FPS_OPTIONS
 import io.github.th8yuu.muotgpu.gpu.GameMode
+import io.github.th8yuu.muotgpu.gpu.LOD_MAX
 import io.github.th8yuu.muotgpu.gpu.SCALE_OPTIONS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -243,6 +244,7 @@ private fun summary(app: AppItem, t: AppTweak?): String {
     if (t == null) return app.pkg
     val parts = mutableListOf<String>()
     if (t.angle != AngleChoice.DEFAULT) parts += t.angle.label
+    if (t.lod > 0) parts += "LOD ${t.lod}"
     if (t.gameMode != GameMode.UNCHANGED) parts += t.gameMode.label
     t.scale?.let { parts += "${(it * 100).roundToInt()}%" }
     if (t.fps > 0) parts += "${t.fps} FPS"
@@ -272,6 +274,7 @@ private fun AppIcon(pkg: String) {
 private fun TweakSheet(app: AppItem, state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
     val current = state.tweaks[app.pkg] ?: AppTweak()
     var angle by remember(app.pkg) { mutableStateOf(current.angle) }
+    var lod by remember(app.pkg) { mutableStateOf(current.lod) }
     var mode by remember(app.pkg) { mutableStateOf(current.gameMode) }
     var scale by remember(app.pkg) { mutableStateOf<Double?>(current.scale) }
     var fps by remember(app.pkg) { mutableStateOf(current.fps) }
@@ -308,12 +311,37 @@ private fun TweakSheet(app: AppItem, state: UiState, vm: MainViewModel, onDismis
                 AngleChoice.entries.forEachIndexed { i, c ->
                     SegmentedButton(
                         selected = angle == c,
-                        onClick = { angle = c },
+                        onClick = {
+                            angle = c
+                            if (c != AngleChoice.ANGLE) lod = 0
+                        },
                         shape = SegmentedButtonDefaults.itemShape(i, AngleChoice.entries.size),
                         enabled = angleOk || c == AngleChoice.DEFAULT,
                     ) { Text(c.label) }
                 }
             }
+
+            Text("LOD texture (ANGLE)", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = lod == 0, onClick = { lod = 0 }, label = { Text("Tắt") })
+                (1..LOD_MAX).forEach { n ->
+                    FilterChip(
+                        selected = lod == n,
+                        onClick = {
+                            lod = n
+                            angle = AngleChoice.ANGLE
+                        },
+                        enabled = angleOk,
+                        label = { Text("Mức $n") },
+                    )
+                }
+            }
+            Text(
+                "Giảm độ nét texture của cả game, nhân vật cũng mờ theo. Mức càng cao càng mờ, đổi lại nhẹ GPU hơn. " +
+                    "Chọn mức sẽ tự bật ANGLE cho game này. Cờ này là thuộc tính hệ thống dùng chung cho mọi app chạy ANGLE " +
+                    "và mất sau khi khởi động lại: mở app và bấm Áp dụng lại. Tính năng thử nghiệm.",
+                style = MaterialTheme.typography.bodySmall,
+            )
 
             Text("Game mode", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,8 +372,8 @@ private fun TweakSheet(app: AppItem, state: UiState, vm: MainViewModel, onDismis
             }
 
             Text(
-                "Không có công tắc LOD cấp hệ thống: LOD là cài đặt bên trong từng game. " +
-                    "Giảm độ phân giải render là cách gần nhất để giảm tải GPU mà không sửa game.",
+                "Hệ thống không phân biệt được nhân vật với nền, nên cả LOD lẫn giảm độ phân giải render " +
+                    "đều làm mờ cả game. Muốn chỉ giảm chi tiết nền thì chỉnh trong cài đặt đồ hoạ của chính game.",
                 style = MaterialTheme.typography.bodySmall,
             )
 
@@ -370,6 +398,7 @@ private fun TweakSheet(app: AppItem, state: UiState, vm: MainViewModel, onDismis
                             app,
                             AppTweak(
                                 angle = angle,
+                                lod = lod,
                                 gameMode = mode,
                                 scale = if (isCustom) scale else null,
                                 fps = if (isCustom) fps else 0,

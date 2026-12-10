@@ -186,6 +186,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun isGame(ai: ApplicationInfo): Boolean =
         ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
 
+    /** Mức LOD đã lưu của [pkg], và có app khác đang dùng LOD hay không (thuộc tính LOD dùng chung). */
+    private fun lodContext(pkg: String): Pair<Int, Boolean> {
+        val t = _state.value.tweaks
+        return (t[pkg]?.lod ?: 0) to t.any { (k, v) -> k != pkg && v.lod > 0 }
+    }
+
     fun apply(item: AppItem, tweak: AppTweak, stopApp: Boolean) {
         tweak.validate()?.let { say(it); return }
         val backend = activeBackend()
@@ -196,7 +202,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true) }
             val applier = Applier(backend)
-            val report = applier.apply(item.pkg, tweak, _state.value.angle?.supported == true)
+            val (prevLod, othersUseLod) = lodContext(item.pkg)
+            val report = applier.apply(
+                item.pkg,
+                tweak,
+                _state.value.angle?.supported == true,
+                prevLod,
+                othersUseLod,
+            )
             if (report.ok) {
                 store.save(item.pkg, tweak)
                 if (stopApp) applier.forceStop(item.pkg)
@@ -224,7 +237,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true) }
             val applier = Applier(backend)
-            val report = applier.reset(item.pkg)
+            val (prevLod, othersUseLod) = lodContext(item.pkg)
+            val report = applier.reset(item.pkg, prevLod, othersUseLod)
             if (report.ok) {
                 store.remove(item.pkg)
                 applier.forceStop(item.pkg)

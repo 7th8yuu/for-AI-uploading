@@ -86,4 +86,74 @@ class TweaksTest {
         assertFalse(Cmds.validPackage("nodots"))
         assertFalse(Cmds.validPackage("com.x.game --downscale"))
     }
+
+    @Test
+    fun lodParseTreatsEmptyAndNullAsNone() {
+        assertEquals(emptyList<String>(), AngleFeatures.parse(""))
+        assertEquals(emptyList<String>(), AngleFeatures.parse("null\n"))
+        assertEquals(listOf("a", "b"), AngleFeatures.parse("a:b\n"))
+    }
+
+    @Test
+    fun lodMergeAddsOffsetAndAnisoAfterForeignFlags() {
+        assertEquals(
+            listOf("forceTextureLodOffset2", "disableAnisotropicFiltering"),
+            AngleFeatures.merge("", 2),
+        )
+        assertEquals(
+            listOf("someOtherFeature", "forceTextureLodOffset3", "disableAnisotropicFiltering"),
+            AngleFeatures.merge("someOtherFeature:forceTextureLodOffset1", 3),
+        )
+    }
+
+    @Test
+    fun lodMergeDoesNotDuplicateAniso() {
+        val m = AngleFeatures.merge("disableAnisotropicFiltering", 1)!!
+        assertEquals(1, m.count { it == "disableAnisotropicFiltering" })
+        assertEquals(listOf("disableAnisotropicFiltering", "forceTextureLodOffset1"), m)
+    }
+
+    @Test
+    fun lodRemoveKeepsForeignFlagsAndOnlyDropsAnisoWeSet() {
+        assertEquals(
+            listOf("someOtherFeature"),
+            AngleFeatures.merge("someOtherFeature:forceTextureLodOffset3:disableAnisotropicFiltering", 0),
+        )
+        // Không có cờ LOD nghĩa là aniso không do ta đặt, giữ nguyên.
+        assertEquals(
+            listOf("disableAnisotropicFiltering"),
+            AngleFeatures.merge("disableAnisotropicFiltering", 0),
+        )
+        assertEquals(emptyList<String>(), AngleFeatures.merge("", 0))
+    }
+
+    @Test
+    fun lodMergeRefusesUnsafeOrTooLong() {
+        assertNull(AngleFeatures.merge("a;reboot", 1))
+        assertNull(AngleFeatures.merge("it's", 1))
+        assertNull(AngleFeatures.merge("x".repeat(80), 1))
+        // Chỉ khi gỡ thì không dài thêm.
+        assertTrue(AngleFeatures.merge("x".repeat(80), 0) != null)
+    }
+
+    @Test
+    fun setAnglePropQuotesValue() {
+        assertEquals(
+            "setprop debug.angle.feature_overrides_enabled 'forceTextureLodOffset2:disableAnisotropicFiltering'",
+            Cmds.setAngleProp(listOf("forceTextureLodOffset2", "disableAnisotropicFiltering")),
+        )
+        assertEquals("setprop debug.angle.feature_overrides_enabled ''", Cmds.setAngleProp(emptyList()))
+        assertEquals("getprop debug.angle.feature_overrides_enabled", Cmds.GET_ANGLE_PROP)
+    }
+
+    @Test
+    fun lodNeedsAngleAndValidRange() {
+        assertTrue(AppTweak(lod = 2).validate() != null)
+        assertTrue(AppTweak(angle = AngleChoice.NATIVE, lod = 1).validate() != null)
+        assertNull(AppTweak(angle = AngleChoice.ANGLE, lod = 4).validate())
+        assertTrue(AppTweak(angle = AngleChoice.ANGLE, lod = 5).validate() != null)
+        assertTrue(AppTweak(angle = AngleChoice.ANGLE, lod = -1).validate() != null)
+        assertFalse(AppTweak(angle = AngleChoice.ANGLE, lod = 1).isDefault)
+        assertTrue(AppTweak().isDefault)
+    }
 }
