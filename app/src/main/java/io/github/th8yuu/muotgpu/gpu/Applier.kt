@@ -1,6 +1,7 @@
 package io.github.th8yuu.muotgpu.gpu
 
 import io.github.th8yuu.muotgpu.exec.Backend
+import io.github.th8yuu.muotgpu.exec.ExecResult
 
 /** Áp dụng/gỡ cấu hình cho một app thông qua [backend]. */
 class Applier(private val backend: Backend) {
@@ -82,7 +83,7 @@ class Applier(private val backend: Backend) {
         }
         val cur = backend.exec(Cmds.GET_ANGLE_PROP)
         if (!cur.ok) {
-            errors += "LOD: không đọc được thuộc tính ${AngleFeatures.PROP}."
+            errors += "LOD: không đọc được thuộc tính ${AngleFeatures.PROP} (${failure(cur)})."
             return
         }
         val merged = AngleFeatures.merge(cur.out, target)
@@ -108,6 +109,12 @@ class Applier(private val backend: Backend) {
         notes += if (target > 0) "LOD: đặt mức $target." else "LOD: đã gỡ."
     }
 
+    /** Mã thoát kèm lý do ngắn, để người dùng thấy vì sao lệnh lỗi. */
+    private fun failure(r: ExecResult): String {
+        val why = r.text().replace('\n', ' ').take(160)
+        return if (why.isEmpty()) "mã ${r.code}, không có thông báo" else "mã ${r.code}: $why"
+    }
+
     private suspend fun applyAngle(
         pkg: String,
         choice: AngleChoice,
@@ -117,7 +124,7 @@ class Applier(private val backend: Backend) {
         val p = backend.exec(Cmds.GET_PKGS)
         val v = backend.exec(Cmds.GET_VALUES)
         if (!p.ok || !v.ok) {
-            errors += "ANGLE: không đọc được cài đặt hiện tại."
+            errors += "ANGLE: không đọc được cài đặt hiện tại (${failure(if (!p.ok) p else v)})."
             return
         }
         val merged = AngleLists.merge(p.out, v.out, pkg, choice)

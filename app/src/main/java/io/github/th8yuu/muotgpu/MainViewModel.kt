@@ -221,7 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     message = if (report.ok) {
                         "Đã áp dụng cho ${item.label}" + if (stopApp) " (đã dừng app)" else ""
                     } else {
-                        report.errors.firstOrNull() ?: "Không áp dụng được."
+                        "[${backend.kind.name.lowercase()}] " + (report.errors.firstOrNull() ?: "Không áp dụng được.")
                     },
                 )
             }
@@ -250,7 +250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     message = if (report.ok) {
                         "Đã khôi phục mặc định cho ${item.label}"
                     } else {
-                        report.errors.firstOrNull() ?: "Không khôi phục được."
+                        "[${backend.kind.name.lowercase()}] " + (report.errors.firstOrNull() ?: "Không khôi phục được.")
                     },
                 )
             }
